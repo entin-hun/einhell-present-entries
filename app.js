@@ -32,6 +32,8 @@
             if (heroEl) heroEl.style.display = 'none';
         }
 
+        statusPanel.classList.toggle('app-status--compact', codes.length > 0);
+
         const found = [];
         const missing = [];
 
@@ -74,17 +76,8 @@
             return '<div class="app-status__content"><p class="app-status__line">A megjelenítés a <strong>cikkszam</strong> query paraméter alapján történik.</p></div>';
         }
 
-        const lines = [
-            '<p class="app-status__line"><strong>' + found.length + '</strong> termék megjelenítve a kért <strong>' + codes.length + '</strong> cikkszámból.</p>'
-        ];
-
-        if (missing.length > 0) {
-            lines.push('<p class="app-status__line">Nem található: <strong>' + escapeHtml(missing.join(', ')) + '</strong></p>');
-        }
-
         const pageQrUrl = buildQrUrl(window.location.href);
         return [
-            '<div class="app-status__content">' + lines.join('') + '</div>',
             '<div class="app-status__page-qr">',
             '  <img src="' + escapeAttribute(pageQrUrl) + '" alt="QR-kód ehhez az oldalhoz" width="76" height="76">',
             '  <span class="app-status__page-qr-label">Oldal QR kód</span>',

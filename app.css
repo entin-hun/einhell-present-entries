@@ -117,6 +117,15 @@ body {
     display: block;
 }
 
+.app-status--compact {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
 .app-status__line {
     margin: 0;
 }
@@ -129,18 +138,19 @@ body {
     color: var(--color-text-beta);
 }
 
-.app-status__content {
+.app-status:not(.app-status--compact) .app-status__content {
     padding-right: 112px;
     min-width: 0;
 }
 
 .app-status__page-qr {
-    position: absolute;
-    top: 0.55rem;
-    right: 0.8rem;
+    position: fixed;
+    top: 0.35rem;
+    right: 0.45rem;
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
+    z-index: 9999;
 }
 
 .app-status__page-qr img {
@@ -199,9 +209,12 @@ body {
 .product-card__image {
     position: relative;
     z-index: 1;
+    display: block;
+    margin: 0 auto;
     width: 100%;
     height: 100%;
     object-fit: contain;
+    object-position: center center;
 }
 
 .product-card__image-placeholder {
