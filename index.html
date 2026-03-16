@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Einhell Joker Termékmegjelenítő</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23d50c1f'/%3E%3Cpath d='M18 19h28v8H30v5h14v8H30v5h16v8H18z' fill='white'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="./einhell.css?v=20260316a">
+    <link rel="stylesheet" href="./app.css?v=20260316a">
+</head>
+<body>
+    <main class="app-shell">
+        <section class="app-hero">
+            <div class="app-hero__copy">
+                <p class="caption app-kicker">Einhell Joker</p>
+                <h1 class="alpha app-title">Termékmegjelenítő</h1>
+                <p class="paragraph app-lead">
+                    Add meg a keresett cikkszámokat a <strong>cikkszam</strong> query paraméterben.
+                    Több értékhez használhatsz vesszőt vagy ismételt paramétert is.
+                </p>
+            </div>
+
+            <form class="app-query-form" id="query-form">
+                <label class="app-query-form__label" for="cikkszam-input">Cikkszámok</label>
+                <textarea
+                    class="app-query-form__input"
+                    id="cikkszam-input"
+                    name="cikkszam"
+                    rows="3"
+                    placeholder="Példa: 3405570, 3405941"
+                ></textarea>
+                <div class="app-query-form__actions">
+                    <button type="submit">Termékek betöltése</button>
+                    <a class="-lnk-beta app-example-link" id="example-link" href="?cikkszam=3405570,3405941">
+                        <span>Minta megnyitása</span>
+                    </a>
+                </div>
+                <p class="caption app-query-form__hint" id="query-hint"></p>
+            </form>
+        </section>
+
+        <section class="app-status" id="status-panel" aria-live="polite"></section>
+        <section class="product-grid" id="product-grid"></section>
+    </main>
+
+    <script src="./products-data.js"></script>
+    <script src="./app.js"></script>
+</body>
+</html>
