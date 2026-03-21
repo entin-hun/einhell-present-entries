@@ -248,6 +248,10 @@
             return '';
         }
 
+        if (normalized === 'egyeb') {
+            return normalized;
+        }
+
         const matchesRule = categoryRules.some(function (rule) { return normalizeKey(rule.key) === normalized; });
         return matchesRule ? normalized : '';
     }
