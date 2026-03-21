@@ -1,5 +1,6 @@
 (function () {
     const products = Array.isArray(window.PRODUCTS) ? window.PRODUCTS : [];
+    const isGithubPages = /(^|\.)github\.io$/i.test(window.location.hostname);
     const byCode = new Map(products.map((product) => [normalizeCode(product.cikkszam), product]));
     const categoryRules = [
         { key: 'furo-csavarozok', label: 'Furok es csavarozok', terms: ['furo', 'csavaroz', 'utvecsavaroz', 'furokalapacs'] },
@@ -356,6 +357,10 @@
             return '';
         }
 
+        if (isGithubPages) {
+            return toGithubExternalImageUrl(src);
+        }
+
         try {
             const source = new URL(String(src), window.location.href);
             if (source.origin === window.location.origin) {
@@ -366,6 +371,43 @@
         } catch {
             return String(src);
         }
+    }
+
+    function toGithubExternalImageUrl(src) {
+        try {
+            const source = new URL(String(src), window.location.href);
+
+            if (source.protocol === 'http:' || source.protocol === 'https:') {
+                if (source.hostname === 'entin-hun.github.io' && source.pathname.startsWith('/einhell-present-entries/images/')) {
+                    const mirroredName = source.pathname.split('/').pop() || '';
+                    return rebuildEinhellImageUrlFromMirroredName(mirroredName) || source.toString();
+                }
+
+                return source.toString();
+            }
+        } catch {
+            // Fall through to mirrored-name parsing below.
+        }
+
+        const raw = String(src).trim();
+        if (raw.startsWith('/images/')) {
+            const mirroredName = raw.split('/').pop() || '';
+            return rebuildEinhellImageUrlFromMirroredName(mirroredName) || raw;
+        }
+
+        return raw;
+    }
+
+    function rebuildEinhellImageUrlFromMirroredName(name) {
+        const mirroredName = String(name || '').trim();
+        if (!mirroredName) {
+            return '';
+        }
+
+        const originalPart = mirroredName.replace(/^[a-f0-9]{12}-/i, '');
+        const isAlt = /_altpic_\d+\.[a-z0-9]+$/i.test(originalPart);
+        const folder = isAlt ? 'shop_altpic' : 'shop_pic';
+        return 'https://www.einhelljoker.hu/shop_ordered/27228/' + folder + '/' + originalPart;
     }
 
     function resolveServerCodes() {
@@ -445,6 +487,10 @@
     }
 
     function buildQrUrl(productLink) {
+        if (isGithubPages) {
+            return 'https://api.qrserver.com/v1/create-qr-code/?size=420x420&margin=0&data=' + encodeURIComponent(productLink || '');
+        }
+
         return '/api/qr?size=420&margin=0&data=' + encodeURIComponent(productLink || '');
     }
 
