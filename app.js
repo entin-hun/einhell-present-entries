@@ -1,6 +1,9 @@
 (function () {
     const products = Array.isArray(window.PRODUCTS) ? window.PRODUCTS : [];
     const isGithubPages = /(^|\.)github\.io$/i.test(window.location.hostname);
+    const primaryImageByCode = (window.PRIMARY_IMAGE_BY_CODE && typeof window.PRIMARY_IMAGE_BY_CODE === 'object')
+        ? window.PRIMARY_IMAGE_BY_CODE
+        : {};
     const byCode = new Map(products.map((product) => [normalizeCode(product.cikkszam), product]));
     const categoryRules = [
         { key: 'furo-csavarozok', label: 'Furok es csavarozok', terms: ['furo', 'csavaroz', 'utvecsavaroz', 'furokalapacs'] },
@@ -148,7 +151,7 @@
     function buildProductCard(product) {
         const hasSale = hasValue(product.saleNetPrice) || hasValue(product.saleGrossPrice);
         const primaryImage = Array.isArray(product.imageLinks) && product.imageLinks.length > 0
-            ? proxiedImageUrl(product.imageLinks[0])
+            ? proxiedImageUrl(product.imageLinks[0], product.cikkszam)
             : '';
         const safeName = escapeHtml(product.name || 'Ismeretlen termék');
         const description = sanitizeHtml(product.shortDescription);
@@ -186,7 +189,8 @@
         return categories.map(function (category) {
             const href = withCategory(category.key);
             const slides = category.images.slice(0, 4).map(function (src, index) {
-                return '<img class="home-card__slide" src="' + escapeAttribute(proxiedImageUrl(src)) + '" alt="' + escapeAttribute(category.label) + '" loading="lazy" style="--slide-index:' + index + '">';
+                const sourceCode = category.imageCodes[index] || '';
+                return '<img class="home-card__slide" src="' + escapeAttribute(proxiedImageUrl(src, sourceCode)) + '" alt="' + escapeAttribute(category.label) + '" loading="lazy" style="--slide-index:' + index + '">';
             }).join('');
 
             return [
@@ -209,7 +213,7 @@
         products.forEach(function (product) {
             const category = resolveCategory(product);
             if (!map.has(category.key)) {
-                map.set(category.key, { key: category.key, label: category.label, items: [], images: [] });
+                map.set(category.key, { key: category.key, label: category.label, items: [], images: [], imageCodes: [] });
             }
 
             const bucket = map.get(category.key);
@@ -217,6 +221,7 @@
             if (Array.isArray(product.imageLinks) && product.imageLinks[0] && bucket.images.length < 8) {
                 if (!bucket.images.includes(product.imageLinks[0])) {
                     bucket.images.push(product.imageLinks[0]);
+                    bucket.imageCodes.push(normalizeCode(product.cikkszam));
                 }
             }
         });
@@ -352,13 +357,18 @@
         return url.search || '?';
     }
 
-    function proxiedImageUrl(src) {
+    function proxiedImageUrl(src, code) {
         if (!hasValue(src)) {
             return '';
         }
 
         if (isGithubPages) {
-            return toGithubExternalImageUrl(src);
+            const normalizedCode = normalizeCode(code);
+            if (normalizedCode && hasValue(primaryImageByCode[normalizedCode])) {
+                return String(primaryImageByCode[normalizedCode]);
+            }
+
+            return toGithubExternalImageUrl(src, normalizedCode);
         }
 
         try {
@@ -373,14 +383,14 @@
         }
     }
 
-    function toGithubExternalImageUrl(src) {
+    function toGithubExternalImageUrl(src, code) {
         try {
             const source = new URL(String(src), window.location.href);
 
             if (source.protocol === 'http:' || source.protocol === 'https:') {
                 if (source.hostname === 'entin-hun.github.io' && source.pathname.startsWith('/einhell-present-entries/images/')) {
                     const mirroredName = source.pathname.split('/').pop() || '';
-                    return rebuildEinhellImageUrlFromMirroredName(mirroredName) || source.toString();
+                    return rebuildEinhellImageUrlFromMirroredName(mirroredName, code) || source.toString();
                 }
 
                 return source.toString();
@@ -392,13 +402,18 @@
         const raw = String(src).trim();
         if (raw.startsWith('/images/')) {
             const mirroredName = raw.split('/').pop() || '';
-            return rebuildEinhellImageUrlFromMirroredName(mirroredName) || raw;
+            return rebuildEinhellImageUrlFromMirroredName(mirroredName, code) || raw;
         }
 
         return raw;
     }
 
-    function rebuildEinhellImageUrlFromMirroredName(name) {
+    function rebuildEinhellImageUrlFromMirroredName(name, code) {
+        const normalizedCode = normalizeCode(code);
+        if (normalizedCode && hasValue(primaryImageByCode[normalizedCode])) {
+            return String(primaryImageByCode[normalizedCode]);
+        }
+
         const mirroredName = String(name || '').trim();
         if (!mirroredName) {
             return '';
