@@ -1,6 +1,17 @@
 (function () {
     const products = Array.isArray(window.PRODUCTS) ? window.PRODUCTS : [];
     const byCode = new Map(products.map((product) => [normalizeCode(product.cikkszam), product]));
+    const categoryRules = [
+        { key: 'furo-csavarozok', label: 'Furok es csavarozok', terms: ['furo', 'csavaroz', 'utvecsavaroz', 'furokalapacs'] },
+        { key: 'fureszek', label: 'Fureszek', terms: ['furesz', 'dekopir', 'korfuresz', 'lancfuresz', 'multifuresz'] },
+        { key: 'csiszolok', label: 'Csiszolok es marok', terms: ['csiszolo', 'polirozo', 'maro', 'vago', 'sarokcsiszolo'] },
+        { key: 'kerti-gepek', label: 'Kerti gepek', terms: ['funyiro', 'szegelynyiro', 'sovenynyiro', 'lombfuvo', 'agvago', 'talajfuro'] },
+        { key: 'szivattyuk', label: 'Szivattyuk', terms: ['szivattyu', 'buvarszivattyu', 'hazi-vizmu'] },
+        { key: 'kompresszorok', label: 'Kompresszorok', terms: ['kompresszor', 'legszerszam'] },
+        { key: 'hegeszto-gepek', label: 'Hegeszto gepek', terms: ['hegeszto', 'forraszto'] },
+        { key: 'energia-es-akkuk', label: 'Akkuk es toltok', terms: ['akku', 'tolto', 'power-x-change', 'indito'] },
+        { key: 'tartozekok', label: 'Tartozekok', terms: ['tartozek', 'keses henger', 'drotos henger', 'szar', 'keszlet'] }
+    ];
 
     const productGrid = document.getElementById('product-grid');
     const statusPanel = document.getElementById('status-panel');
@@ -13,7 +24,9 @@
         return;
     }
 
-    const selectedCodes = getSelectedCodes(new URL(window.location.href));
+    const selectedUrl = new URL(window.location.href);
+    const selectedCodes = getSelectedCodes(selectedUrl);
+    const selectedCategoryKey = getSelectedCategoryKey(selectedUrl);
     input.value = selectedCodes.join(', ');
     queryHint.textContent = 'Paraméter példa: ?cikkszam=3405570,3405941 vagy ?cikkszam=3405570&cikkszam=3405941';
     exampleLink.href = withCodes(['3405570', '3405941']);
@@ -21,42 +34,86 @@
     queryForm.addEventListener('submit', function (event) {
         event.preventDefault();
         const nextCodes = splitCodes(input.value);
-        window.location.search = nextCodes.length > 0 ? 'cikkszam=' + encodeURIComponent(nextCodes.join(',')) : '';
-    });
+        const currentUrl = new URL(window.location.href);
+        const visitor = currentUrl.searchParams.get('visitor');
+        const nextSearch = [];
 
-    render(selectedCodes);
-
-    function render(codes) {
-        if (codes.length > 0) {
-            const heroEl = document.querySelector('.app-hero');
-            if (heroEl) heroEl.style.display = 'none';
+        if (visitor) {
+            nextSearch.push('visitor=' + encodeURIComponent(visitor));
         }
 
-        statusPanel.classList.toggle('app-status--compact', codes.length > 0);
+        if (nextCodes.length > 0) {
+            nextSearch.push('cikkszam=' + encodeURIComponent(nextCodes.join(',')));
+        }
+
+        window.location.search = nextSearch.join('&');
+    });
+
+    document.addEventListener('click', function (event) {
+        if (!shouldNavigateHomeFromBackgroundClick(event)) {
+            return;
+        }
+
+        window.location.href = buildHomeUrl();
+    });
+
+    initialize(selectedCodes, selectedCategoryKey);
+
+    function initialize(urlCodes, categoryKey) {
+        if (urlCodes.length > 0 || categoryKey) {
+            render(urlCodes, categoryKey || null);
+            return;
+        }
+
+        resolveServerCodes()
+            .then(function (serverCodes) {
+                const codes = Array.isArray(serverCodes) ? serverCodes : [];
+                input.value = codes.join(', ');
+                render(codes, null);
+            })
+            .catch(function () {
+                render([], null);
+            });
+    }
+
+    function render(codes, categoryKey) {
+        const heroEl = document.querySelector('.app-hero');
+        if (heroEl) heroEl.style.display = 'none';
+
+        statusPanel.classList.add('app-status--compact');
 
         const found = [];
         const missing = [];
 
-        codes.forEach(function (code) {
-            const product = byCode.get(normalizeCode(code));
-            if (product) {
-                found.push(product);
-            } else {
-                missing.push(code);
-            }
-        });
+        if (categoryKey) {
+            const categoryProducts = getCategoryProducts(categoryKey).slice(0, 24);
+            categoryProducts.forEach(function (product) {
+                if (product) {
+                    found.push(product);
+                }
+            });
+        } else {
+            codes.forEach(function (code) {
+                const product = byCode.get(normalizeCode(code));
+                if (product) {
+                    found.push(product);
+                } else {
+                    missing.push(code);
+                }
+            });
+        }
 
-        statusPanel.innerHTML = buildStatus(codes, found, missing);
+        sortProductsSaleFirst(found);
 
-        if (codes.length === 0) {
-            productGrid.innerHTML = [
-                '<article class="app-empty">',
-                '  <h2 class="beta">Nincs megadott cikkszám</h2>',
-                '  <p class="paragraph">Adj meg egy vagy több cikkszámot a fenti mezőben, vagy nyisd meg a mintapéldát.</p>',
-                '</article>'
-            ].join('');
+        statusPanel.innerHTML = buildStatus(codes, found, missing, categoryKey);
+
+        if (codes.length === 0 && !categoryKey) {
+            productGrid.classList.add('product-grid--home');
+            productGrid.innerHTML = buildHomeCategoryMenu();
             return;
         }
+
+        productGrid.classList.remove('product-grid--home');
 
         if (found.length === 0) {
             productGrid.innerHTML = [
@@ -71,23 +128,27 @@
         productGrid.innerHTML = found.map(buildProductCard).join('');
     }
 
-    function buildStatus(codes, found, missing) {
-        if (codes.length === 0) {
-            return '<div class="app-status__content"><p class="app-status__line">A megjelenítés a <strong>cikkszam</strong> query paraméter alapján történik.</p></div>';
+    function buildStatus(codes, found, missing, categoryKey) {
+        if (codes.length === 0 && !categoryKey) {
+            return '';
         }
 
-        const pageQrUrl = buildQrUrl(window.location.href);
+        const pageQrUrl = buildQrUrl(buildPublicQrTargetUrl(categoryKey));
+        const closeHref = buildHomeUrl();
         return [
             '<div class="app-status__page-qr">',
-            '  <img src="' + escapeAttribute(pageQrUrl) + '" alt="QR-kód ehhez az oldalhoz" width="76" height="76">',
+            '  <img src="' + escapeAttribute(pageQrUrl) + '" alt="QR-kód ehhez az oldalhoz" width="112" height="112">',
             '  <span class="app-status__page-qr-label">Oldal QR kód</span>',
-            '</div>'
+            '</div>',
+            '<a class="app-status__close" href="' + escapeAttribute(closeHref) + '">Bezár</a>'
         ].join('');
     }
 
     function buildProductCard(product) {
         const hasSale = hasValue(product.saleNetPrice) || hasValue(product.saleGrossPrice);
-        const primaryImage = Array.isArray(product.imageLinks) && product.imageLinks.length > 0 ? product.imageLinks[0] : '';
+        const primaryImage = Array.isArray(product.imageLinks) && product.imageLinks.length > 0
+            ? proxiedImageUrl(product.imageLinks[0])
+            : '';
         const safeName = escapeHtml(product.name || 'Ismeretlen termék');
         const description = sanitizeHtml(product.shortDescription);
         const features = sanitizeHtml(product.featuresHtml);
@@ -108,6 +169,107 @@
             '  </div>',
             '</a>'
         ].join('');
+    }
+
+    function buildHomeCategoryMenu() {
+        const categories = collectCategories();
+        if (categories.length === 0) {
+            return [
+                '<article class="app-empty">',
+                '  <h2 class="beta">Nincs kategorizalhato termek</h2>',
+                '  <p class="paragraph">Az adathalmaz nem tartalmaz eleg adatot a kategoriamenuehoz.</p>',
+                '</article>'
+            ].join('');
+        }
+
+        return categories.map(function (category) {
+            const href = withCategory(category.key);
+            const slides = category.images.slice(0, 4).map(function (src, index) {
+                return '<img class="home-card__slide" src="' + escapeAttribute(proxiedImageUrl(src)) + '" alt="' + escapeAttribute(category.label) + '" loading="lazy" style="--slide-index:' + index + '">';
+            }).join('');
+
+            return [
+                '<a class="home-card" href="' + escapeAttribute(href) + '">',
+                '  <div class="home-card__slider' + (category.images.length <= 1 ? ' home-card__slider--single' : '') + '">',
+                slides || '<div class="home-card__no-image">Nincs kep</div>',
+                '  </div>',
+                '  <div class="home-card__body">',
+                '      <h3 class="gamma home-card__title">' + escapeHtml(category.label) + '</h3>',
+                '      <p class="home-card__meta">' + escapeHtml(String(category.items.length)) + ' termek</p>',
+                '  </div>',
+                '</a>'
+            ].join('');
+        }).join('');
+    }
+
+    function collectCategories() {
+        const map = new Map();
+
+        products.forEach(function (product) {
+            const category = resolveCategory(product);
+            if (!map.has(category.key)) {
+                map.set(category.key, { key: category.key, label: category.label, items: [], images: [] });
+            }
+
+            const bucket = map.get(category.key);
+            bucket.items.push(product);
+            if (Array.isArray(product.imageLinks) && product.imageLinks[0] && bucket.images.length < 8) {
+                if (!bucket.images.includes(product.imageLinks[0])) {
+                    bucket.images.push(product.imageLinks[0]);
+                }
+            }
+        });
+
+        map.forEach(function (bucket) {
+            sortProductsSaleFirst(bucket.items);
+        });
+
+        return Array.from(map.values())
+            .filter(function (category) { return category.items.length > 0; })
+            .sort(function (a, b) { return b.items.length - a.items.length; });
+    }
+
+    function getCategoryProducts(categoryKey) {
+        const categories = collectCategories();
+        const category = categories.find(function (item) { return item.key === categoryKey; });
+        return category ? category.items : [];
+    }
+
+    function getSelectedCategoryKey(url) {
+        const raw = url.searchParams.get('category') || url.searchParams.get('cat');
+        const normalized = normalizeKey(raw);
+        if (!normalized) {
+            return '';
+        }
+
+        const matchesRule = categoryRules.some(function (rule) { return normalizeKey(rule.key) === normalized; });
+        return matchesRule ? normalized : '';
+    }
+
+    function sortProductsSaleFirst(items) {
+        items.sort(function (a, b) {
+            const aHasSaleGross = hasValue(a && a.saleGrossPrice) ? 1 : 0;
+            const bHasSaleGross = hasValue(b && b.saleGrossPrice) ? 1 : 0;
+
+            if (aHasSaleGross !== bHasSaleGross) {
+                return bHasSaleGross - aHasSaleGross;
+            }
+
+            return String(a && a.name || '').localeCompare(String(b && b.name || ''), 'hu');
+        });
+
+        return items;
+    }
+
+    function resolveCategory(product) {
+        const haystack = normalizeKey((product.name || '') + ' ' + (product.shortDescription || ''));
+        for (let i = 0; i < categoryRules.length; i += 1) {
+            const rule = categoryRules[i];
+            if (rule.terms.some(function (term) { return haystack.includes(term); })) {
+                return { key: rule.key, label: rule.label };
+            }
+        }
+        return { key: 'egyeb', label: 'Egyeb gepek es tartozekok' };
     }
 
     function buildCombinedDetails(description, features) {
@@ -182,6 +344,61 @@
             .filter(Boolean));
     }
 
+    function buildHomeUrl() {
+        const url = new URL(window.location.href);
+        const visitor = url.searchParams.get('visitor');
+        url.search = visitor ? 'visitor=' + encodeURIComponent(visitor) : '';
+        return url.search || '?';
+    }
+
+    function proxiedImageUrl(src) {
+        if (!hasValue(src)) {
+            return '';
+        }
+
+        try {
+            const source = new URL(String(src), window.location.href);
+            if (source.origin === window.location.origin) {
+                return source.toString();
+            }
+
+            return '/api/image-proxy?src=' + encodeURIComponent(source.toString());
+        } catch {
+            return String(src);
+        }
+    }
+
+    function resolveServerCodes() {
+        const url = new URL(window.location.href);
+        const visitor = url.searchParams.get('visitor');
+        const apiUrl = visitor
+            ? '/api/current-view?visitor=' + encodeURIComponent(visitor)
+            : '/api/current-view';
+
+        return fetch(apiUrl, {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: {
+                'Accept': 'application/json'
+            }
+        })
+            .then(function (response) {
+                if (!response.ok) {
+                    return [];
+                }
+                return response.json();
+            })
+            .then(function (payload) {
+                if (!payload || !Array.isArray(payload.codes)) {
+                    return [];
+                }
+                return dedupe(payload.codes);
+            })
+            .catch(function () {
+                return [];
+            });
+    }
+
     function dedupe(items) {
         const seen = new Set();
         return items.filter(function (item) {
@@ -228,17 +445,84 @@
     }
 
     function buildQrUrl(productLink) {
-        return 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&format=svg&margin=0&data=' + encodeURIComponent(productLink || '');
+        return '/api/qr?size=420&margin=0&data=' + encodeURIComponent(productLink || '');
+    }
+
+    function buildPublicQrTargetUrl(categoryKey) {
+        const publicBase = new URL('https://entin-hun.github.io/einhell-present-entries/index.html');
+        const current = new URL(window.location.href);
+
+        if (categoryKey) {
+            const visitor = current.searchParams.get('visitor');
+            const query = [];
+
+            if (visitor) {
+                query.push('visitor=' + encodeURIComponent(visitor));
+            }
+            query.push('category=' + encodeURIComponent(categoryKey));
+
+            publicBase.search = query.join('&');
+            return publicBase.toString();
+        }
+
+        publicBase.search = current.search;
+        return publicBase.toString();
     }
 
     function withCodes(codes) {
         const url = new URL(window.location.href);
+        const visitor = url.searchParams.get('visitor');
         if (codes.length > 0) {
-            url.search = 'cikkszam=' + encodeURIComponent(codes.join(','));
+            url.search = (visitor ? 'visitor=' + encodeURIComponent(visitor) + '&' : '') + 'cikkszam=' + encodeURIComponent(codes.join(','));
         } else {
-            url.search = '';
+            url.search = visitor ? 'visitor=' + encodeURIComponent(visitor) : '';
         }
         return url.search || '?';
+    }
+
+    function withCategory(categoryKey) {
+        const url = new URL(window.location.href);
+        const visitor = url.searchParams.get('visitor');
+        const query = [];
+
+        if (visitor) {
+            query.push('visitor=' + encodeURIComponent(visitor));
+        }
+
+        if (hasValue(categoryKey)) {
+            query.push('category=' + encodeURIComponent(categoryKey));
+        }
+
+        url.search = query.join('&');
+        return url.search || '?';
+    }
+
+    function shouldNavigateHomeFromBackgroundClick(event) {
+        if (!event || event.defaultPrevented || event.button !== 0) {
+            return false;
+        }
+
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+            return false;
+        }
+
+        const currentUrl = new URL(window.location.href);
+        const hasCodes = getSelectedCodes(currentUrl).length > 0;
+        const hasCategory = Boolean(getSelectedCategoryKey(currentUrl));
+        if (!hasCodes && !hasCategory) {
+            return false;
+        }
+
+        const target = event.target;
+        if (!(target instanceof Element)) {
+            return false;
+        }
+
+        if (target.closest('a,button,input,textarea,select,label,.product-card,.home-card,.app-status__page-qr,.app-status__close')) {
+            return false;
+        }
+
+        return true;
     }
 
     function sanitizeHtml(rawHtml) {
